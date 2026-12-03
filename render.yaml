@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: kronos-telegram-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-bot.txt
+    startCommand: gunicorn --workers 1 --timeout 120 --bind 0.0.0.0:$PORT webhook_bot:app
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPOSITORY
+        value: 2yclocal/kronos-bot
