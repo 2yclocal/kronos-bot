@@ -1,0 +1,86 @@
+name: Kronos Backtest (Phase 3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "Number of parallel shards (tickers split evenly)"
+        default: "50"
+        type: string
+      paths:
+        description: "Sampled paths per forecast"
+        default: "50"
+        type: string
+      start:
+        description: "First forecast date (Kronos-small weights frozen 2025-06-30)"
+        default: "2025-07-01"
+        type: string
+      end:
+        description: "Last forecast date (blank = latest with full 10-day outcome)"
+        default: ""
+        type: string
+      limit:
+        description: "Max forecasts per shard (0 = all; use 2-3 for a pilot)"
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.m.outputs.shards }}
+    steps:
+      - id: m
+        env:
+          N: ${{ inputs.shards }}
+        run: python3 -c "import json,os; n=int(os.environ['N']); assert 1<=n<=100; print('shards='+json.dumps(list(range(n))))" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18          # leave runners free for /kronos requests from the phone
+      matrix:
+        shard: ${{ fromJSON(needs.setup.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements-forecast.txt
+
+      - name: Cache Kronos model weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('forecaster/config.py') }}
+
+      - run: pip install -q -r requirements-forecast.txt
+
+      - name: Run shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          PATHS: ${{ inputs.paths }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          python backtest/run_shard.py --shard "$SHARD" --shards "$SHARDS" --paths "$PATHS" \
+            --start "$START" --end "$END" --limit "$LIMIT" --out "results-$SHARD.csv"
+
+      - name: Upload results (also on timeout/failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.shard }}
+          path: results-${{ matrix.shard }}.csv
+          retention-days: 30
+          if-no-files-found: warn
