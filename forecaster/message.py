@@ -7,6 +7,7 @@ Probabilities come only from the stock's own history (real frequencies)
 until Phase 3 calibrates the lean. Everything user-visible is escaped.
 """
 import html
+import math
 
 from .stats import BaseRate, Spread, Summary
 
@@ -15,7 +16,8 @@ NARROW_RATIO = 1.5      # warn when real volatility exceeds Kronos's spread by t
 
 
 def _p(x: float) -> str:
-    """History frequencies, rounded to 5% (±~4 pts from ~500 overlapping windows)."""
+    """History frequencies, rounded to 5%. Windows overlap, so precision is set by
+    the ~windows/horizon independent periods (see history_noise_pts), not the count."""
     return f"{int(round(x * 20)) * 5}%"
 
 
@@ -25,6 +27,13 @@ def _pct(x: float) -> str:
 
 def _px(v: float, ref: float) -> str:
     return f"${v:,.2f} ({_pct(v / ref - 1)})"
+
+
+def history_noise_pts(windows: int, horizon: int) -> tuple[int, int]:
+    """(independent periods, 95% half-width in pts at p=0.5). Overlapping windows
+    share all but one day, so 500 ten-day windows hold only ~50 independent periods."""
+    n_eff = max(1, windows // horizon)
+    return n_eff, round(1.96 * math.sqrt(0.25 / n_eff) * 100)
 
 
 def _lean(move: float) -> str:
@@ -64,6 +73,8 @@ def format_forecast(ticker: str, last_date, s: Summary, br: BaseRate | None, sp:
             f" · neither {_p(br.race.neither)}",
             f"{s.horizon}d move 10–90%:  {_pct(br.ret_p10)} → {_pct(br.ret_p90)}",
         ]
+        n_eff, noise = history_noise_pts(br.windows, s.horizon)
+        lines.append(f"<i>≈{n_eff} independent {s.horizon}-day periods — gaps under ~{noise} pts are noise</i>")
     lines.append("")
     for n in notes:
         lines.append(html.escape(n))

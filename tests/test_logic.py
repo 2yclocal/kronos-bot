@@ -129,3 +129,10 @@ def test_message_has_no_kronos_probabilities_and_signs():
     assert "Up after" not in kronos_part                     # no path-count odds for Kronos
     assert "5.0× narrower" in msg
     assert "AT&amp;T" in msg and "AT&T" not in msg           # escaped for Telegram HTML
+    assert "≈5 independent 10-day periods" in msg             # 50 windows // 10
+
+
+def test_history_noise():
+    from forecaster.message import history_noise_pts
+    assert history_noise_pts(500, 10) == (50, 14)             # 1.96*sqrt(.25/50)=0.1386
+    assert history_noise_pts(500, 5) == (100, 10)             # 1.96*sqrt(.25/100)=0.098
